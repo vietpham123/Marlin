@@ -27,6 +27,9 @@ class LevelingBilinear {
 public:
   static bed_mesh_t z_values;
   static xy_pos_t grid_spacing, grid_start;
+  #if ENABLED(MESH_RUNNING_AVERAGE)
+    static uint8_t avg_runs;    // G29 K: runs represented by z_values (saved with the mesh)
+  #endif
 
 private:
   static xy_float_t grid_factor;

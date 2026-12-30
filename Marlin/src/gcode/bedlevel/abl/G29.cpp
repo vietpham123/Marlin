@@ -245,55 +245,125 @@ public:
 #if ALL(AUTO_BED_LEVELING_BILINEAR, MESH_RUNNING_AVERAGE)
 
   #ifndef MESH_RUNNING_AVERAGE_REJECT
-    #define MESH_RUNNING_AVERAGE_REJECT 0.15f
+    #define MESH_RUNNING_AVERAGE_REJECT 0.15f       // (mm) Outlier threshold cap
+  #endif
+  #ifndef MESH_RUNNING_AVERAGE_REJECT_MIN
+    #define MESH_RUNNING_AVERAGE_REJECT_MIN 0.03f   // (mm) Outlier threshold floor
+  #endif
+  #ifndef MESH_RUNNING_AVERAGE_RESTART_PCT
+    #define MESH_RUNNING_AVERAGE_RESTART_PCT 25     // Restart if more than this % of points are outliers
   #endif
 
-  // Number of G29 runs represented by the stored mesh (0 = unknown/none).
-  // A mesh loaded from EEPROM at boot counts as one run.
-  static uint8_t mra_runs = 0;
+  static void mesh_avg_status(const uint8_t runs, const uint8_t rejected, const bool restarted) {
+    char msg[24];
+    if (restarted)
+      sprintf_P(msg, PSTR("Mesh avg RESET rej %u"), rejected);
+    else
+      sprintf_P(msg, PSTR("Mesh avg %u rej %u"), runs, rejected);
+    TERN_(HAS_STATUS_MESSAGE, ui.set_status(msg));
+  }
 
   /**
    * Blend a freshly probed grid into the stored grid (bedlevel.z_values).
    *
-   * The bed SHAPE (each grid minus its own mean) is averaged across runs,
-   * then re-anchored to the MEAN of the fresh grid. The overall height then
-   * comes from this run's points, measured against this run's Z homing,
-   * while point-to-point probe noise averages out over many runs.
-   *
-   * The first `window` runs form a true cumulative average; after that each
-   * new run is weighted 1/window (exponential moving average).
+   * - The bed SHAPE (each grid minus its own mean) is averaged across runs, then
+   *   re-anchored to the MEAN of the fresh grid, so overall height comes from this
+   *   run's points measured against this run's Z homing.
+   * - The first `window` runs form a cumulative average; after that each new run
+   *   is weighted 1/window (exponential moving average).
+   * - Once 3+ runs are averaged, a point whose shape differs from the average by
+   *   more than 3x this run's robust deviation (MAD-based, clamped to
+   *   REJECT_MIN..REJECT) is ignored for this run.
+   * - If more than RESTART_PCT of points are outliers the bed has really changed
+   *   (sheet swap, re-tram, debris): keep the fresh grid and restart the average.
    */
   static void mesh_running_average(bed_mesh_t &fresh, const uint8_t window) {
+    bed_mesh_t &stored = bedlevel.z_values;
+    uint8_t &runs = bedlevel.avg_runs;
+
+    // Means over points valid in both grids
     float fsum = 0, osum = 0;
     uint8_t n = 0;
     GRID_LOOP(x, y) {
-      const float f = fresh[x][y], o = bedlevel.z_values[x][y];
+      const float f = fresh[x][y], o = stored[x][y];
       if (!isnan(f) && !isnan(o)) { fsum += f; osum += o; ++n; }
     }
-    if (!n) { mra_runs = 1; SERIAL_ECHOLNPGM("Mesh average: no stored mesh, starting new average"); return; }
+    if (!n) {
+      runs = 1;
+      SERIAL_ECHOLNPGM("Mesh average: no stored mesh, starting new average");
+      mesh_avg_status(runs, 0, true);
+      return;
+    }
+    float fmean = fsum / n, omean = osum / n;
+    NOLESS(runs, 1);
 
-    const float fmean = fsum / n, omean = osum / n;
-    NOLESS(mra_runs, 1);
-    const uint8_t samples = _MIN(mra_runs + 1, window);
-    const float w = 1.0f / samples;
-
-    uint8_t rejected = 0;
-    GRID_LOOP(x, y) {
-      const float f = fresh[x][y], o = bedlevel.z_values[x][y];
-      if (isnan(o)) continue;                                        // Nothing stored: keep fresh
-      const float os = o - omean;
-      if (isnan(f)) { fresh[x][y] = os + fmean; continue; }          // Missed point: keep stored shape
-      const float fs = f - fmean;
-      if (mra_runs >= 3 && ABS(fs - os) > (MESH_RUNNING_AVERAGE_REJECT)) {
-        fresh[x][y] = os + fmean;                                    // Outlier: ignore this reading
-        ++rejected;
-        continue;
+    // Outlier threshold from this run's robust deviation (only once 3+ runs exist)
+    float thresh = 1e9f;
+    if (runs >= 3) {
+      float d[GRID_MAX_POINTS];
+      uint8_t m = 0;
+      GRID_LOOP(x, y) {
+        const float f = fresh[x][y], o = stored[x][y];
+        if (!isnan(f) && !isnan(o)) d[m++] = (f - fmean) - (o - omean);
       }
-      fresh[x][y] = os + (fs - os) * w + fmean;
+      auto median = [](float *a, const uint8_t len) {
+        for (uint8_t i = 1; i < len; ++i) {               // insertion sort (<= 256 points)
+          const float v = a[i]; int16_t j = i - 1;
+          while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; --j; }
+          a[j + 1] = v;
+        }
+        return (len & 1) ? a[len / 2] : 0.5f * (a[len / 2 - 1] + a[len / 2]);
+      };
+      const float med = median(d, m);
+      for (uint8_t i = 0; i < m; ++i) d[i] = ABS(d[i] - med);
+      const float sigma = 1.4826f * median(d, m);
+      thresh = constrain(3.0f * sigma, float(MESH_RUNNING_AVERAGE_REJECT_MIN), float(MESH_RUNNING_AVERAGE_REJECT));
     }
 
-    if (mra_runs < 255) ++mra_runs;
-    SERIAL_ECHOLNPGM("Mesh average: ", mra_runs, " runs, weight 1/", samples, ", rejected ", rejected, " point(s)");
+    // Mark outliers
+    bool reject[GRID_MAX_POINTS_X][GRID_MAX_POINTS_Y] = { { false } };
+    uint8_t rejected = 0;
+    GRID_LOOP(x, y) {
+      const float f = fresh[x][y], o = stored[x][y];
+      if (isnan(f) || isnan(o)) continue;
+      if (ABS((f - fmean) - (o - omean)) > thresh) { reject[x][y] = true; ++rejected; }
+    }
+
+    // Too many disagree: the bed changed. Keep the fresh grid, restart the average.
+    if (rejected * 100 > n * (MESH_RUNNING_AVERAGE_RESTART_PCT)) {
+      runs = 1;
+      SERIAL_ECHOLNPGM("Mesh average: WARNING ", rejected, " of ", n,
+                       " points changed by more than ", p_float_t(thresh, 3),
+                       "mm - bed changed? Restarting average with this mesh.");
+      mesh_avg_status(runs, rejected, true);
+      return;
+    }
+
+    // Re-anchor means using only accepted points
+    if (rejected) {
+      fsum = osum = 0; n = 0;
+      GRID_LOOP(x, y) {
+        const float f = fresh[x][y], o = stored[x][y];
+        if (!isnan(f) && !isnan(o) && !reject[x][y]) { fsum += f; osum += o; ++n; }
+      }
+      if (n) { fmean = fsum / n; omean = osum / n; }
+    }
+
+    const uint8_t samples = _MIN(runs + 1, window);
+    const float w = 1.0f / samples;
+    GRID_LOOP(x, y) {
+      const float f = fresh[x][y], o = stored[x][y];
+      if (isnan(o)) continue;                                   // Nothing stored: keep fresh
+      const float os = o - omean;
+      if (isnan(f) || reject[x][y]) { fresh[x][y] = os + fmean; continue; } // Keep stored shape
+      fresh[x][y] = os + ((f - fmean) - os) * w + fmean;
+    }
+
+    if (runs < 255) ++runs;
+    SERIAL_ECHOPGM("Mesh average: ", runs, " runs, weight 1/", samples, ", rejected ", rejected, " point(s)");
+    if (thresh < 1e8f) SERIAL_ECHOPGM(" (threshold ", p_float_t(thresh, 3), "mm)");
+    SERIAL_EOL();
+    mesh_avg_status(runs, rejected, false);
   }
 
 #endif
@@ -974,7 +1044,7 @@ G29_TYPE GcodeSuite::G29() {
             if (window > 1 && same_grid)
               mesh_running_average(abl.z_values, window);
             else
-              mra_runs = 1;
+              bedlevel.avg_runs = 1;
           }
         #endif
         bedlevel.set_grid(abl.gridSpacing, abl.probe_position_lf);

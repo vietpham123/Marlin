@@ -43,6 +43,9 @@ xy_pos_t   LevelingBilinear::grid_spacing,
            LevelingBilinear::cached_rel;
 xy_int8_t  LevelingBilinear::cached_g;
 bed_mesh_t LevelingBilinear::z_values;
+#if ENABLED(MESH_RUNNING_AVERAGE)
+  uint8_t LevelingBilinear::avg_runs; // = 0
+#endif
 
 /**
  * Extrapolate a single point from its neighbors
@@ -100,6 +103,7 @@ void LevelingBilinear::extrapolate_one_point(const uint8_t x, const uint8_t y, c
 void LevelingBilinear::reset() {
   grid_start.reset();
   grid_spacing.reset();
+  TERN_(MESH_RUNNING_AVERAGE, avg_runs = 0);
   GRID_LOOP(x, y) {
     z_values[x][y] = NAN;
     TERN_(EXTENSIBLE_UI, ExtUI::onMeshUpdate(x, y, 0));

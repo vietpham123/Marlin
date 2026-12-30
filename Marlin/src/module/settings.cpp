@@ -324,6 +324,9 @@ typedef struct SettingsDataStruct {
     xy_pos_t bilinear_grid_spacing, bilinear_start;     // G29 L F
     #if ENABLED(AUTO_BED_LEVELING_BILINEAR)
       bed_mesh_t z_values;                              // G29
+      #if ENABLED(MESH_RUNNING_AVERAGE)
+        uint8_t mesh_avg_runs;                          // G29 K run counter
+      #endif
     #else
       float z_values[3][3];
     #endif
@@ -1187,6 +1190,7 @@ void MarlinSettings::postprocess() {
 
       #if ENABLED(AUTO_BED_LEVELING_BILINEAR)
         EEPROM_WRITE(bedlevel.z_values);              // 9-256 floats
+        TERN_(MESH_RUNNING_AVERAGE, EEPROM_WRITE(bedlevel.avg_runs));
       #else
         dummyf = 0;
         for (uint16_t q = grid_max_x * grid_max_y; q--;) EEPROM_WRITE(dummyf);
@@ -2297,12 +2301,16 @@ void MarlinSettings::postprocess() {
             set_bed_leveling_enabled(false);
             bedlevel.set_grid(spacing, start);
             EEPROM_READ(bedlevel.z_values);            // 9 to 256 floats
+            TERN_(MESH_RUNNING_AVERAGE, EEPROM_READ(bedlevel.avg_runs));
           }
           else // EEPROM data is stale
         #endif // AUTO_BED_LEVELING_BILINEAR
           {
             // Skip past disabled (or stale) Bilinear Grid data
             for (uint16_t q = grid_max_x * grid_max_y; q--;) EEPROM_READ(dummyf);
+            #if ALL(AUTO_BED_LEVELING_BILINEAR, MESH_RUNNING_AVERAGE)
+              uint8_t dummy_runs; EEPROM_READ(dummy_runs);
+            #endif
           }
       }
       #endif // HAS_MESH_STORAGE

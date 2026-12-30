@@ -254,7 +254,11 @@ public:
     #define MESH_RUNNING_AVERAGE_RESTART_PCT 25     // Restart if more than this % of points are outliers
   #endif
 
+  static uint8_t mra_last_rejected = 0;   // For the SD mesh log
+  static float   mra_last_thresh   = 0;
+
   static void mesh_avg_status(const uint8_t runs, const uint8_t rejected, const bool restarted) {
+    mra_last_rejected = rejected;
     char msg[24];
     if (restarted)
       sprintf_P(msg, PSTR("Mesh avg RESET rej %u"), rejected);
@@ -332,6 +336,7 @@ public:
     // Too many disagree: the bed changed. Keep the fresh grid, restart the average.
     if (rejected * 100 > n * (MESH_RUNNING_AVERAGE_RESTART_PCT)) {
       runs = 1;
+      mra_last_thresh = thresh;
       SERIAL_ECHOLNPGM("Mesh average: WARNING ", rejected, " of ", n,
                        " points changed by more than ", p_float_t(thresh, 3),
                        "mm - bed changed? Restarting average with this mesh.");
@@ -361,9 +366,52 @@ public:
 
     if (runs < 255) ++runs;
     SERIAL_ECHOPGM("Mesh average: ", runs, " runs, weight 1/", samples, ", rejected ", rejected, " point(s)");
+    mra_last_thresh = thresh < 1e8f ? thresh : 0;
     if (thresh < 1e8f) SERIAL_ECHOPGM(" (threshold ", p_float_t(thresh, 3), "mm)");
     SERIAL_EOL();
     mesh_avg_status(runs, rejected, false);
+  }
+
+#endif
+
+
+#if ALL(AUTO_BED_LEVELING_BILINEAR, MESH_LOG_TO_SD, HAS_MEDIA)
+
+  #include "../../../sd/cardreader.h"
+
+  #ifndef MESH_LOG_FILENAME
+    #define MESH_LOG_FILENAME "MESHLOG.CSV"
+  #endif
+
+  /**
+   * Append one mesh to MESH_LOG_FILENAME in the SD root as a CSV row:
+   *   type,K,runs,rejected,threshold,x0y0,x0y1,...   (type R = raw probe, A = stored result)
+   * Uses its own file handle (like power-loss recovery), so it is safe while printing from SD.
+   */
+  static void mesh_log_sd(const char type, const bed_mesh_t &m, const uint8_t k, const uint8_t runs,
+                          const uint8_t rejected, const float thresh) {
+    if (!card.isMounted()) return;
+    MediaFile root = card.getroot(), f;
+    if (!f.open(&root, MESH_LOG_FILENAME, O_CREAT | O_WRITE | O_APPEND)) {
+      SERIAL_ECHOLNPGM("Mesh log: can't open " MESH_LOG_FILENAME);
+      return;
+    }
+    char buf[16];
+    auto put = [&](const char *str) { f.write(str, strlen(str)); };
+
+    if (f.fileSize() == 0) {                          // New file: header row
+      put("type,K,runs,rejected,threshold");
+      GRID_LOOP(x, y) { sprintf_P(buf, PSTR(",x%uy%u"), x, y); put(buf); }
+      put("\r\n");
+    }
+    sprintf_P(buf, PSTR("%c,%u,%u,%u,"), type, k, runs, rejected); put(buf);
+    dtostrf(thresh, 1, 3, buf); put(buf);
+    GRID_LOOP(x, y) {
+      put(",");
+      if (isnan(m[x][y])) put("nan"); else { dtostrf(m[x][y], 1, 4, buf); put(buf); }
+    }
+    put("\r\n");
+    f.close();
   }
 
 #endif
@@ -1041,10 +1089,17 @@ G29_TYPE GcodeSuite::G29() {
             const bool same_grid = bedlevel.has_mesh()
               && abl.gridSpacing == bedlevel.grid_spacing
               && abl.probe_position_lf == bedlevel.grid_start;
+            #if ALL(MESH_LOG_TO_SD, HAS_MEDIA)
+              mesh_log_sd('R', abl.z_values, window, bedlevel.avg_runs, 0, 0);
+            #endif
+            mra_last_rejected = 0; mra_last_thresh = 0;
             if (window > 1 && same_grid)
               mesh_running_average(abl.z_values, window);
             else
               bedlevel.avg_runs = 1;
+            #if ALL(MESH_LOG_TO_SD, HAS_MEDIA)
+              mesh_log_sd('A', abl.z_values, window, bedlevel.avg_runs, mra_last_rejected, mra_last_thresh);
+            #endif
           }
         #endif
         bedlevel.set_grid(abl.gridSpacing, abl.probe_position_lf);

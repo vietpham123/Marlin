@@ -2242,6 +2242,7 @@
 #define MESH_RUNNING_AVERAGE_REJECT 0.15     // (mm) Outlier threshold cap (threshold = 3x this run's robust deviation)
 #define MESH_RUNNING_AVERAGE_REJECT_MIN 0.03 // (mm) Outlier threshold floor
 #define MESH_RUNNING_AVERAGE_RESTART_PCT 25  // Restart the average if more than this % of points are outliers
+#define MESH_LOG_TO_SD                   // Append each G29 mesh (raw + result) to MESHLOG.CSV on the SD card (custom)
 //#define AUTO_BED_LEVELING_UBL
 //#define MESH_BED_LEVELING
 
@@ -2327,7 +2328,7 @@
 #if ANY(AUTO_BED_LEVELING_LINEAR, AUTO_BED_LEVELING_BILINEAR)
 
   // Set the number of grid points per dimension.
-  #define GRID_MAX_POINTS_X 5
+  #define GRID_MAX_POINTS_X 7
   #define GRID_MAX_POINTS_Y GRID_MAX_POINTS_X
 
   // Probe along the Y axis, advancing X after each column

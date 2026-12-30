@@ -4329,38 +4329,33 @@
 // @section custom main menu
 
 // Custom Menu: Main Menu
-//#define CUSTOM_MENU_MAIN
+#define CUSTOM_MENU_MAIN
 #if ENABLED(CUSTOM_MENU_MAIN)
-  //#define CUSTOM_MENU_MAIN_TITLE "Custom Commands"
-  #define CUSTOM_MENU_MAIN_SCRIPT_DONE "M117 User Script Done"
+  #define CUSTOM_MENU_MAIN_TITLE "Mesh Build"
+  #define CUSTOM_MENU_MAIN_SCRIPT_DONE "M117 Mesh build done"
   #define CUSTOM_MENU_MAIN_SCRIPT_AUDIBLE_FEEDBACK
-  //#define CUSTOM_MENU_MAIN_SCRIPT_RETURN   // Return to status screen after a script
+  #define CUSTOM_MENU_MAIN_SCRIPT_RETURN     // Return to status screen after a script
   #define CUSTOM_MENU_MAIN_ONLY_IDLE         // Only show custom menu when the machine is idle
 
-  #define MAIN_MENU_ITEM_1_DESC "Home & UBL Info"
-  #define MAIN_MENU_ITEM_1_GCODE "G28\nG29 W"
-  //#define MAIN_MENU_ITEM_1_CONFIRM          // Show a confirmation dialog before this action
-  //#define MAIN_MENU_ITEM_1_IMMEDIATE        // Skip the queue and execute immediately. Rarely needed.
+  // Add 5 runs to the running average (bed 60C, 5 min soak). ~25 min.
+  #define MAIN_MENU_ITEM_1_DESC "Build avg x5"
+  #define MAIN_MENU_ITEM_1_GCODE "M117 Mesh: heating\nM140 S60\nM104 S170\nM190 S60\nM117 Mesh: soaking 5 min\nG4 S300\nG28\nM117 Mesh: run 1/5\nG29 K10\nM117 Mesh: run 2/5\nG29 K10\nM117 Mesh: run 3/5\nG29 K10\nM117 Mesh: run 4/5\nG29 K10\nM117 Mesh: run 5/5\nG29 K10\nM500\nM104 S0\nM140 S0"
+  #define MAIN_MENU_ITEM_1_CONFIRM
 
-  #define MAIN_MENU_ITEM_2_DESC "Preheat for " PREHEAT_1_LABEL
-  #define MAIN_MENU_ITEM_2_GCODE "M140 S" STRINGIFY(PREHEAT_1_TEMP_BED) "\nM104 S" STRINGIFY(PREHEAT_1_TEMP_HOTEND)
-  //#define MAIN_MENU_ITEM_2_CONFIRM
-  //#define MAIN_MENU_ITEM_2_IMMEDIATE
+  // Add one run to the average (2 min soak).
+  #define MAIN_MENU_ITEM_2_DESC "Add 1 mesh run"
+  #define MAIN_MENU_ITEM_2_GCODE "M117 Mesh: heating\nM140 S60\nM104 S170\nM190 S60\nM117 Mesh: soaking 2 min\nG4 S120\nG28\nG29 K10\nM500\nM104 S0\nM140 S0"
+  #define MAIN_MENU_ITEM_2_CONFIRM
 
-  //#define MAIN_MENU_ITEM_3_DESC "Preheat for " PREHEAT_2_LABEL
-  //#define MAIN_MENU_ITEM_3_GCODE "M140 S" STRINGIFY(PREHEAT_2_TEMP_BED) "\nM104 S" STRINGIFY(PREHEAT_2_TEMP_HOTEND)
-  //#define MAIN_MENU_ITEM_3_CONFIRM
-  //#define MAIN_MENU_ITEM_3_IMMEDIATE
+  // Start over (after tramming / plate change): fresh mesh, then 4 averaged runs.
+  #define MAIN_MENU_ITEM_3_DESC "Reset + build x5"
+  #define MAIN_MENU_ITEM_3_GCODE "M117 Mesh: heating\nM140 S60\nM104 S170\nM190 S60\nM117 Mesh: soaking 5 min\nG4 S300\nG28\nM117 Mesh: fresh 1/5\nG29\nM117 Mesh: run 2/5\nG29 K10\nM117 Mesh: run 3/5\nG29 K10\nM117 Mesh: run 4/5\nG29 K10\nM117 Mesh: run 5/5\nG29 K10\nM500\nM104 S0\nM140 S0"
+  #define MAIN_MENU_ITEM_3_CONFIRM
 
-  //#define MAIN_MENU_ITEM_4_DESC "Heat Bed/Home/Level"
-  //#define MAIN_MENU_ITEM_4_GCODE "M140 S" STRINGIFY(PREHEAT_2_TEMP_BED) "\nG28\nG29"
-  //#define MAIN_MENU_ITEM_4_CONFIRM
-  //#define MAIN_MENU_ITEM_4_IMMEDIATE
-
-  //#define MAIN_MENU_ITEM_5_DESC "Home & Info"
-  //#define MAIN_MENU_ITEM_5_GCODE "G28\nM503"
-  //#define MAIN_MENU_ITEM_5_CONFIRM
-  //#define MAIN_MENU_ITEM_5_IMMEDIATE
+  // Probe repeatability test at bed centre (results on the serial console).
+  #define MAIN_MENU_ITEM_4_DESC "Probe test (M48)"
+  #define MAIN_MENU_ITEM_4_GCODE "G28\nM48 P10 X117 Y117 V2"
+  #define MAIN_MENU_ITEM_4_CONFIRM
 #endif
 
 // @section custom config menu

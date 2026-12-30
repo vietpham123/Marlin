@@ -231,11 +231,73 @@ public:
  *     Q<bool>  Query leveling and G29 state
  *     A<bool>  Abort current leveling procedure
  *
+ *   With MESH_RUNNING_AVERAGE (bilinear):
+ *     K<int>   Blend the new mesh into the stored one as a running average over
+ *              <int> runs (bed shape averaged, height from this run). Plain G29
+ *              replaces the mesh and restarts the average.
+ *
  *   Without PROBE_MANUALLY:
  *     E<bool>  By default G29 will engage the Z probe, test the bed, then disengage
  *              Include "E" to engage/disengage the Z probe for each sample.
  *              There's no extra effect if you have a fixed Z probe.
  */
+
+#if ALL(AUTO_BED_LEVELING_BILINEAR, MESH_RUNNING_AVERAGE)
+
+  #ifndef MESH_RUNNING_AVERAGE_REJECT
+    #define MESH_RUNNING_AVERAGE_REJECT 0.15f
+  #endif
+
+  // Number of G29 runs represented by the stored mesh (0 = unknown/none).
+  // A mesh loaded from EEPROM at boot counts as one run.
+  static uint8_t mra_runs = 0;
+
+  /**
+   * Blend a freshly probed grid into the stored grid (bedlevel.z_values).
+   *
+   * The bed SHAPE (each grid minus its own mean) is averaged across runs,
+   * then re-anchored to the MEAN of the fresh grid. The overall height then
+   * comes from this run's points, measured against this run's Z homing,
+   * while point-to-point probe noise averages out over many runs.
+   *
+   * The first `window` runs form a true cumulative average; after that each
+   * new run is weighted 1/window (exponential moving average).
+   */
+  static void mesh_running_average(bed_mesh_t &fresh, const uint8_t window) {
+    float fsum = 0, osum = 0;
+    uint8_t n = 0;
+    GRID_LOOP(x, y) {
+      const float f = fresh[x][y], o = bedlevel.z_values[x][y];
+      if (!isnan(f) && !isnan(o)) { fsum += f; osum += o; ++n; }
+    }
+    if (!n) { mra_runs = 1; SERIAL_ECHOLNPGM("Mesh average: no stored mesh, starting new average"); return; }
+
+    const float fmean = fsum / n, omean = osum / n;
+    NOLESS(mra_runs, 1);
+    const uint8_t samples = _MIN(mra_runs + 1, window);
+    const float w = 1.0f / samples;
+
+    uint8_t rejected = 0;
+    GRID_LOOP(x, y) {
+      const float f = fresh[x][y], o = bedlevel.z_values[x][y];
+      if (isnan(o)) continue;                                        // Nothing stored: keep fresh
+      const float os = o - omean;
+      if (isnan(f)) { fresh[x][y] = os + fmean; continue; }          // Missed point: keep stored shape
+      const float fs = f - fmean;
+      if (mra_runs >= 3 && ABS(fs - os) > (MESH_RUNNING_AVERAGE_REJECT)) {
+        fresh[x][y] = os + fmean;                                    // Outlier: ignore this reading
+        ++rejected;
+        continue;
+      }
+      fresh[x][y] = os + (fs - os) * w + fmean;
+    }
+
+    if (mra_runs < 255) ++mra_runs;
+    SERIAL_ECHOLNPGM("Mesh average: ", mra_runs, " runs, weight 1/", samples, ", rejected ", rejected, " point(s)");
+  }
+
+#endif
+
 G29_TYPE GcodeSuite::G29() {
 
   DEBUG_SECTION(log_G29, "G29", DEBUGGING(LEVELING));
@@ -901,6 +963,20 @@ G29_TYPE GcodeSuite::G29() {
       if (abl.dryrun)
         bedlevel.print_leveling_grid(&abl.z_values);
       else {
+        #if ENABLED(MESH_RUNNING_AVERAGE)
+          {
+            // G29 K<n> : blend into the stored mesh (running average over n runs).
+            // Plain G29 (or K0/K1) replaces the mesh and restarts the average.
+            const uint8_t window = parser.byteval('K', 0);
+            const bool same_grid = bedlevel.has_mesh()
+              && abl.gridSpacing == bedlevel.grid_spacing
+              && abl.probe_position_lf == bedlevel.grid_start;
+            if (window > 1 && same_grid)
+              mesh_running_average(abl.z_values, window);
+            else
+              mra_runs = 1;
+          }
+        #endif
         bedlevel.set_grid(abl.gridSpacing, abl.probe_position_lf);
         COPY(bedlevel.z_values, abl.z_values);
         TERN_(IS_KINEMATIC, bedlevel.extrapolate_unprobed_bed_level());

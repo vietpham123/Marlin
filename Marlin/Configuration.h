@@ -86,6 +86,7 @@
  * :[-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
  */
 #define SERIAL_PORT 1
+#define SERIAL_RUNTIME_HOOK   // Needed by SETTINGS_SD_BACKUP (custom)
 
 /**
  * Serial Port Baud Rate
@@ -2588,6 +2589,8 @@
  *   M502 - Revert settings to "factory" defaults. (Follow with M500 to init the EEPROM.)
  */
 #define EEPROM_SETTINGS       // Persistent storage with M500 and M501
+#define SETTINGS_SD_BACKUP           // M505: back up settings to SETTINGS.GCO on the SD card (custom)
+#define SETTINGS_SD_BACKUP_ON_SAVE   // Also back up automatically on every M500 / Store Settings (skipped while printing from SD)
 //#define DISABLE_M503        // Saves ~2700 bytes of flash. Disable for release!
 #define EEPROM_CHITCHAT       // Give feedback on EEPROM commands. Disable to save flash.
 #define EEPROM_BOOT_SILENT    // Keep M503 quiet and only give errors during first load

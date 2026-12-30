@@ -4331,7 +4331,7 @@
 // Custom Menu: Main Menu
 #define CUSTOM_MENU_MAIN
 #if ENABLED(CUSTOM_MENU_MAIN)
-  #define CUSTOM_MENU_MAIN_TITLE "Mesh Build"
+  #define CUSTOM_MENU_MAIN_TITLE "Mesh & Backup"
   #define CUSTOM_MENU_MAIN_SCRIPT_DONE "M117 Mesh build done"
   #define CUSTOM_MENU_MAIN_SCRIPT_AUDIBLE_FEEDBACK
   #define CUSTOM_MENU_MAIN_SCRIPT_RETURN     // Return to status screen after a script
@@ -4356,6 +4356,14 @@
   #define MAIN_MENU_ITEM_4_DESC "Probe test (M48)"
   #define MAIN_MENU_ITEM_4_GCODE "G28\nM48 P10 X117 Y117 V2"
   #define MAIN_MENU_ITEM_4_CONFIRM
+
+  // Settings backup / restore on the SD card (custom M505)
+  #define MAIN_MENU_ITEM_5_DESC "Backup settings"
+  #define MAIN_MENU_ITEM_5_GCODE "M505"
+
+  #define MAIN_MENU_ITEM_6_DESC "Restore settings"
+  #define MAIN_MENU_ITEM_6_GCODE "M23 /SETTINGS.GCO\nM24"
+  #define MAIN_MENU_ITEM_6_CONFIRM
 #endif
 
 // @section custom config menu

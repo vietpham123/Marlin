@@ -953,6 +953,9 @@ void GcodeSuite::process_parsed_command(bool no_ok/*=false*/) {
       #if ENABLED(EEPROM_SETTINGS)
         case 504: M504(); break;                                  // M504: Validate EEPROM contents
       #endif
+      #if ENABLED(SETTINGS_SD_BACKUP)
+        case 505: M505(); break;                                  // M505: Back up settings to SD (custom)
+      #endif
 
       #if ENABLED(PASSWORD_FEATURE)
         case 510: M510(); break;                                  // M510: Lock Printer

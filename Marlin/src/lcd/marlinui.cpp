@@ -2136,8 +2136,14 @@ uint8_t expand_u8str_P(char * const outstr, PGM_P const ptpl, const int8_t ind, 
       const bool good = settings.load();
       completion_feedback(good);
     }
+    #if ALL(SETTINGS_SD_BACKUP, SETTINGS_SD_BACKUP_ON_SAVE)
+      bool settings_backup_to_sd(const bool automatic);
+    #endif
     void MarlinUI::store_settings() {
       const bool good = settings.save();
+      #if ALL(SETTINGS_SD_BACKUP, SETTINGS_SD_BACKUP_ON_SAVE)
+        if (good) (void)settings_backup_to_sd(true);
+      #endif
       completion_feedback(good);
     }
   #endif

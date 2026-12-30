@@ -1173,6 +1173,9 @@ private:
   #if ENABLED(EEPROM_SETTINGS)
     static void M504();
   #endif
+  #if ENABLED(SETTINGS_SD_BACKUP)
+    static void M505();
+  #endif
 
   #if ENABLED(PASSWORD_FEATURE)
     static void M510();
